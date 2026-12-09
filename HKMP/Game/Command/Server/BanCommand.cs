@@ -1,8 +1,10 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System.Linq;
 using System.Net;
 using Hkmp.Api.Command.Server;
 using Hkmp.Game.Server;
 using Hkmp.Game.Server.Auth;
+using Hkmp.Networking;
 using Hkmp.Networking.Packet.Data;
 using Hkmp.Util;
 
@@ -47,16 +49,16 @@ internal class BanCommand : IServerCommand {
         }
 
         var identifier = args[1];
-        IPAddress address;
+        string address;
 
         if (unban) {
             if (ipBan) {
-                if (!IPAddress.TryParse(identifier, out address)) {
-                    commandSender.SendMessage("Given argument is not a valid IP address");
+                if (!TryParseAddress(identifier, out address)) {
+                    commandSender.SendMessage("Given argument is not a valid IP address or Steam address");
                     return;
                 }
 
-                _banList.RemoveIp(address.ToString());
+                _banList.RemoveIp(address);
                 commandSender.SendMessage($"IP address '{identifier}' has been unbanned");
             } else {
                 if (!AuthUtil.IsValidAuthKey(identifier)) {
@@ -159,16 +161,16 @@ internal class BanCommand : IServerCommand {
         }
 
         // Now we can check whether the argument was an IP address
-        if (!IPAddress.TryParse(identifier, out address)) {
+        if (!TryParseAddress(identifier, out address)) {
             commandSender.SendMessage($"Could not find player with name, auth key or IP address '{identifier}'");
             return;
         }
 
-        _banList.AddIp(address.ToString());
+        _banList.AddIp(address);
         commandSender.SendMessage($"IP address '{identifier}' has been banned");
 
         // If a player with the given IP is connected, disconnect them
-        if (CommandUtil.TryGetPlayerByIpAddress(players, address.ToString(), out var playerWithIp)) {
+        if (CommandUtil.TryGetPlayerByIpAddress(players, address, out var playerWithIp)) {
             DisconnectPlayer(playerWithIp);
         }
     }
@@ -204,5 +206,26 @@ internal class BanCommand : IServerCommand {
                 commandSender.SendMessage($"{Trigger} {(addArgument ? "add" : "")} <auth key|username>");
             }
         }
+    }
+
+    /// <summary>
+    /// Try to parse an address for an IP ban: either an IP address or a Steam address ("steam:&lt;SteamID64&gt;").
+    /// </summary>
+    /// <param name="identifier">The identifier given in the command.</param>
+    /// <param name="address">The normalized address as stored in the ban list.</param>
+    /// <returns>True if the identifier is a valid address, false otherwise.</returns>
+    private static bool TryParseAddress(string identifier, out string address) {
+        if (PeerId.TryParseSteamAddress(identifier, out var steamId)) {
+            address = PeerId.SteamPrefix + steamId;
+            return true;
+        }
+
+        if (IPAddress.TryParse(identifier, out var ipAddress)) {
+            address = ipAddress.ToString();
+            return true;
+        }
+
+        address = null;
+        return false;
     }
 }

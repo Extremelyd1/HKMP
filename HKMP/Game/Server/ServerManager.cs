@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -1271,9 +1272,9 @@ internal abstract class ServerManager : IServerManager {
     /// <param name="serverInfo">The server info instance to modify based on whether the client should be accepted
     /// or not.</param>
     private void OnConnectionRequest(NetServerClient netServerClient, ClientInfo clientInfo, ServerInfo serverInfo) {
-        Logger.Info($"Received connection request from IP: {netServerClient.EndPoint}, username: {clientInfo.Username}");
+        Logger.Info($"Received connection request from: {netServerClient.Peer}, username: {clientInfo.Username}");
 
-        if (_banList.IsIpBanned(netServerClient.EndPoint.Address.ToString()) || _banList.Contains(clientInfo.AuthKey)) {
+        if (_banList.IsIpBanned(netServerClient.Peer.Address) || _banList.Contains(clientInfo.AuthKey)) {
             Logger.Debug("  Client is banned from the server, rejected connection");
 
             serverInfo.ConnectionResult = ServerConnectionResult.RejectedOther;
@@ -1409,7 +1410,7 @@ internal abstract class ServerManager : IServerManager {
         // Create new player data and store it
         var playerData = new ServerPlayerData(
             netServerClient.Id,
-            netServerClient.EndPoint.ToString(),
+            netServerClient.Peer.ToString(),
             clientInfo.Username,
             clientInfo.AuthKey,
             _authorizedList

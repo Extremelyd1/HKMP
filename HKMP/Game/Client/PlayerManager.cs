@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections.Generic;
 using Hkmp.Fsm;
@@ -288,6 +289,48 @@ internal class PlayerManager {
         }
 
         return playerData.PlayerObject;
+    }
+
+    /// <summary>
+    /// Get the remote players that are in the local scene.
+    /// </summary>
+    public IEnumerable<ClientPlayerData> GetPlayersInLocalScene() {
+        foreach (var playerData in _playerData.Values) {
+            if (playerData.IsInLocalScene) {
+                yield return playerData;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Try to find the ID of the remote player whose container is the given root object.
+    /// </summary>
+    /// <param name="root">The top-level game object, e.g. the root of an attack.</param>
+    /// <param name="id">The ID of the player if found.</param>
+    /// <returns>True if the object is the container of a remote player in the local scene.</returns>
+    public bool TryGetPlayerIdByContainer(GameObject root, out ushort id) {
+        foreach (var playerData in _playerData.Values) {
+            if (playerData.IsInLocalScene && playerData.PlayerContainer == root) {
+                id = playerData.Id;
+                return true;
+            }
+        }
+
+        id = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// Whether the given object is the player object of a remote player in the local scene.
+    /// </summary>
+    public bool IsRemotePlayerObject(GameObject gameObject) {
+        foreach (var playerData in _playerData.Values) {
+            if (playerData.IsInLocalScene && playerData.PlayerObject == gameObject) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

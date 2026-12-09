@@ -421,3 +421,15 @@ InitTestScene*.unity
 */lib/
 */Lib/
 LocalBuildProperties.props
+
+### HKMP Steam P2P fork ###
+# Never commit game files, Modding API binaries, keys, logs or third-party skins
+lib/
+refs/
+backup/
+dist/
+*.pem
+*.cer
+ModLog*.txt
+Player*.log
+Skins/

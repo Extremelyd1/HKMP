@@ -1,6 +1,6 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.IO;
-using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using Hkmp.Logging;
@@ -24,15 +24,11 @@ internal class DtlsClient {
     public const int DtlsHandshakeTimeoutMillis = 5000;
 
     /// <summary>
-    /// The socket instance for the underlying networking.
-    /// </summary>
-    private Socket _socket;
-    /// <summary>
     /// The TLS client for communicating supported cipher suites and handling certificates.
     /// </summary>
     private ClientTlsClient _tlsClient;
     /// <summary>
-    /// The client datagram transport that provides networking to the DTLS client.
+    /// The client datagram transport that provides networking to the DTLS client (UDP or Steam P2P).
     /// </summary>
     private ClientDatagramTransport _clientDatagramTransport;
 
@@ -52,47 +48,43 @@ internal class DtlsClient {
     public event Action<byte[], int> DataReceivedEvent;
 
     /// <summary>
-    /// Try to establish a connection to a server with the given address and port.
+    /// Try to establish a connection to a server over the given datagram transport.
     /// </summary>
-    /// <param name="address">The address of the server.</param>
-    /// <param name="port">The port of the server.</param>
+    /// <param name="transport">The (not yet opened) datagram transport to connect over.</param>
     /// <exception cref="SocketException">Thrown when the underlying socket fails to connect to the server.</exception>
     /// <exception cref="IOException">Thrown when the DTLS protocol fails to connect to the server.</exception>
-    public void Connect(string address, int port) {
-        if (_socket != null || 
-            _tlsClient != null ||
+    public void Connect(ClientDatagramTransport transport) {
+        if (_tlsClient != null ||
             _clientDatagramTransport != null || 
             DtlsTransport != null ||
             _receiveTaskTokenSource != null
         ) {
             Disconnect();
         }
-        
-        _socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+
+        _clientDatagramTransport = transport;
 
         try {
-            _socket.Connect(address, port);
-        } catch (SocketException e) {
-            Logger.Error($"Socket exception when connecting UDP socket:\n{e}");
-            
+            transport.Open();
+        } catch (Exception e) when (e is SocketException or IOException) {
             Disconnect();
-
             throw;
         }
         
         var clientProtocol = new DtlsClientProtocol();
-        _tlsClient = new ClientTlsClient(new BcTlsCrypto());
-        _clientDatagramTransport = new ClientDatagramTransport(_socket);
+        _tlsClient = new ClientTlsClient(new BcTlsCrypto()) {
+            HandshakeTimeoutMillis = transport.HandshakeTimeoutMillis
+        };
         
         // Create the token source, because we need the token for the receive loop
         _receiveTaskTokenSource = new CancellationTokenSource();
         var cancellationToken = _receiveTaskTokenSource.Token;
         
-        // Start the socket receive loop, since during the DTLS connection, it needs to receive data
-        new Thread(() => SocketReceiveLoop(cancellationToken)).Start();
+        // Start the network receive loop, since during the DTLS connection, it needs to receive data
+        new Thread(() => NetworkReceiveLoop(transport, cancellationToken)).Start();
 
         try {
-            DtlsTransport = clientProtocol.Connect(_tlsClient, _clientDatagramTransport);
+            DtlsTransport = clientProtocol.Connect(_tlsClient, transport);
         } catch (TlsTimeoutException) {
             Disconnect();
             throw;
@@ -102,7 +94,7 @@ internal class DtlsClient {
             throw;
         }
         
-        Logger.Debug($"Successfully connected DTLS client to endpoint: {address}:{port}");
+        Logger.Debug($"Successfully connected DTLS client to: {transport.Description}");
 
         new Thread(() => DtlsReceiveLoop(cancellationToken)).Start();
     }
@@ -118,41 +110,42 @@ internal class DtlsClient {
         
         DtlsTransport?.Close();
         DtlsTransport = null;
-        
-        _clientDatagramTransport?.Dispose();
+
+        var transport = _clientDatagramTransport;
         _clientDatagramTransport = null;
+        if (transport != null) {
+            try {
+                transport.Shutdown();
+            } catch (Exception e) {
+                Logger.Error($"Exception while shutting down datagram transport:\n{e}");
+            }
+
+            transport.Dispose();
+        }
         
         _tlsClient?.Cancel();
         _tlsClient = null;
-        
-        _socket?.Close();
-        _socket = null;
     }
 
     /// <summary>
-    /// Continuously tries to receive data from the socket until cancellation is requested.
+    /// Continuously tries to receive data from the network until cancellation is requested.
     /// </summary>
+    /// <param name="transport">The transport to receive from.</param>
     /// <param name="cancellationToken">The cancellation token to cancel the loop.</param>
-    private void SocketReceiveLoop(CancellationToken cancellationToken) {
+    private void NetworkReceiveLoop(ClientDatagramTransport transport, CancellationToken cancellationToken) {
         while (!cancellationToken.IsCancellationRequested) {
-            EndPoint endPoint = new IPEndPoint(IPAddress.Any, 0);
-            
-            var numReceived = 0;
             var buffer = new byte[MaxPacketSize];
 
+            int numReceived;
             try {
-                numReceived = _socket.ReceiveFrom(
-                    buffer,
-                    SocketFlags.None,
-                    ref endPoint
-                );
-            } catch (SocketException e) when (e.SocketErrorCode == SocketError.Interrupted) {
-                // SocketError Interrupted happens when the socket is closed during the receive call
-                // We close the socket when the client disconnects, thus this exception is expected, so we simply break
-                Logger.Debug("SocketException with error code interrupted");
+                numReceived = transport.ReceiveFromNetwork(buffer, cancellationToken);
+            } catch (Exception e) {
+                Logger.Error($"Exception while receiving from {transport.Description}:\n{e}");
+                continue;
+            }
+
+            if (numReceived == ClientDatagramTransport.TransportClosed) {
                 break;
-            } catch (SocketException e) {
-                Logger.Error($"UDP Socket exception, ErrorCode: {e.ErrorCode}, Socket ErrorCode: {e.SocketErrorCode}, Exception:\n{e}");
             }
 
             if (cancellationToken.IsCancellationRequested) {
@@ -160,13 +153,19 @@ internal class DtlsClient {
                 break;
             }
 
+            if (numReceived == 0) {
+                continue;
+            }
+
             try {
-                _clientDatagramTransport.ReceivedDataCollection.Add(new UdpDatagramTransport.ReceivedData {
+                transport.ReceivedDataCollection.Add(new UdpDatagramTransport.ReceivedData {
                     Buffer = buffer,
                     Length = numReceived
                 }, cancellationToken);
             } catch (OperationCanceledException) {
                 Logger.Debug("OperationCanceledException");
+                break;
+            } catch (ObjectDisposedException) {
                 break;
             }
         }

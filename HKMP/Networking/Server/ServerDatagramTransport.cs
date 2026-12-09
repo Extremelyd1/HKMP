@@ -1,26 +1,42 @@
-using System.Net;
-using System.Net.Sockets;
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using Hkmp.Logging;
 
 namespace Hkmp.Networking.Server;
 
 /// <summary>
-/// Class that implements the DatagramTransport interface from DTLS. This class simply sends and receives data based
-/// on a blocking collection that is filled by data received by the DTLS server.
+/// Class that implements the DatagramTransport interface from DTLS for a single client on the server. Received data
+/// is put in the blocking collection by the DTLS server; sent data goes out over the channel (UDP or Steam) that the
+/// client connected on.
 /// </summary>
 internal class ServerDatagramTransport : UdpDatagramTransport {
     /// <summary>
-    /// The socket instance solely used to send data.
+    /// Immutable pair of channel and peer, so both can be swapped atomically by the receive loops.
     /// </summary>
-    private readonly Socket _socket;
-    
-    /// <summary>
-    /// The IP endpoint for the client that this datagram transport belongs to.
-    /// </summary>
-    public IPEndPoint IPEndPoint { get; set; }
+    private sealed class Route {
+        public IServerChannel Channel { get; init; }
+        public PeerId Peer { get; init; }
+    }
 
-    public ServerDatagramTransport(Socket socket) {
-        _socket = socket;
+    /// <summary>
+    /// The current route of this transport.
+    /// </summary>
+    private volatile Route _route;
+
+    /// <summary>
+    /// The channel that this transport sends data over, or null if not yet known.
+    /// </summary>
+    public IServerChannel Channel => _route?.Channel;
+
+    /// <summary>
+    /// The peer that this datagram transport belongs to, or null if not yet known.
+    /// </summary>
+    public PeerId Peer => _route?.Peer;
+
+    /// <summary>
+    /// Set the channel and peer that this transport communicates with.
+    /// </summary>
+    public void SetPeer(IServerChannel channel, PeerId peer) {
+        _route = new Route { Channel = channel, Peer = peer };
     }
 
     /// <inheritdoc />
@@ -34,13 +50,14 @@ internal class ServerDatagramTransport : UdpDatagramTransport {
     }
 
     /// <inheritdoc />
-    /// The implementation simply sends the data in the buffer over the network to the IP endpoint in this instance.
+    /// The implementation sends the data in the buffer to the peer over the channel of this instance.
     public override void Send(byte[] buf, int off, int len) {
-        if (IPEndPoint == null) {
-            Logger.Error("Cannot send because transport has no endpoint");
+        var route = _route;
+        if (route == null) {
+            Logger.Error("Cannot send because transport has no peer");
             return;
         }
 
-        _socket.SendTo(buf, off, len, SocketFlags.None, IPEndPoint);
+        route.Channel.Send(route.Peer, buf, off, len);
     }
 }

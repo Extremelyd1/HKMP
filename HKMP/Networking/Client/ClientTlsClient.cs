@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System.Text;
 using Hkmp.Logging;
 using Org.BouncyCastle.Asn1.X509;
@@ -39,11 +40,17 @@ internal class ClientTlsClient(TlsCrypto crypto) : AbstractTlsClient(crypto) {
     }
 
     /// <summary>
+    /// The maximum time the handshake can take in milliseconds before timing out. Depends on the transport: Steam P2P
+    /// needs longer, because establishing the P2P session (NAT traversal or relay) can take several seconds.
+    /// </summary>
+    public int HandshakeTimeoutMillis { get; set; } = DtlsClient.DtlsHandshakeTimeoutMillis;
+
+    /// <summary>
     /// The maximum time the handshake can take in milliseconds before timing out.
     /// </summary>
     /// <returns>The integer value of the timeout in milliseconds.</returns>
     public override int GetHandshakeTimeoutMillis() {
-        return DtlsClient.DtlsHandshakeTimeoutMillis;
+        return HandshakeTimeoutMillis;
     }
 
     /// <inheritdoc />

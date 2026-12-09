@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.IO;
 using Hkmp.Logging;
@@ -66,12 +67,49 @@ internal class ServerTlsServer : AbstractTlsServer {
     /// </summary>
     private readonly X509Certificate _certificate;
 
+    /// <summary>
+    /// Lock guarding the cached key pair and certificate, since a new instance is created per handshake.
+    /// </summary>
+    private static readonly object CredentialsLock = new object();
+    /// <summary>
+    /// Key pair cached after the first successful load, shared by all instances.
+    /// </summary>
+    private static AsymmetricCipherKeyPair _cachedKeyPair;
+    /// <summary>
+    /// Certificate cached after the first successful load, shared by all instances.
+    /// </summary>
+    private static X509Certificate _cachedCertificate;
+
+    /// <summary>
+    /// The maximum time a server-side handshake can take in milliseconds. Generous because Steam P2P sessions can
+    /// take several seconds to establish, and so that stale handshakes eventually get cleaned up.
+    /// </summary>
+    public int HandshakeTimeoutMillis { get; set; } = 30000;
+
     public ServerTlsServer(TlsCrypto crypto) : base(crypto) {
         KeyPairFilePath = Path.Combine(FileUtil.GetCurrentPath(), KeyPairFileName);
         CertificateFilePath = Path.Combine(FileUtil.GetCurrentPath(), CertificateFileName);
-        
-        _keyPair = LoadOrGenerateECDHKeyPair();
-        _certificate = LoadOrGenerateCertificate();
+
+        lock (CredentialsLock) {
+            if (_cachedKeyPair != null && _cachedCertificate != null) {
+                _keyPair = _cachedKeyPair;
+                _certificate = _cachedCertificate;
+                return;
+            }
+
+            _keyPair = LoadOrGenerateECDHKeyPair();
+            _certificate = LoadOrGenerateCertificate();
+
+            if (_keyPair != null && _certificate != null) {
+                _cachedKeyPair = _keyPair;
+                _cachedCertificate = _certificate;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public override int GetHandshakeTimeoutMillis() {
+        return HandshakeTimeoutMillis;
     }
 
     /// <summary>

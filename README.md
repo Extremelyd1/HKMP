@@ -1,5 +1,16 @@
 # HKMP <img src="https://files.catbox.moe/x2wnhc.svg" width="52" align="right">
 
+> **This is an unofficial fork of HKMP** with Steam P2P networking (connect via `steam:<SteamID64>`, no port
+> forwarding), co-op enemy scaling, last-hitter aggro, spectating after death in boss fights and a Russian settings
+> menu. It is not affiliated with the original authors. See [FORK_CHANGES.md](FORK_CHANGES.md) for the full list.
+> Requires Hollow Knight 1.5.78 (Steam beta branch `1.5.78.11833`) with the Modding API, and **all players must use
+> the same build of this fork**. Original project: https://github.com/Extremelyd1/HKMP
+>
+> **Неофициальный форк HKMP**: подключение через Steam (`steam:<SteamID64>`) без проброса портов, усиление врагов
+> в коопе, агрессия на последнего ударившего, режим наблюдателя после смерти в бою с боссом и русское меню настроек.
+> Нужна версия игры 1.5.78 и одна и та же сборка форка у всех игроков.
+
+
 ## What is Hollow Knight Multiplayer?
 As the name might suggest, Hollow Knight Multiplayer (HKMP) is a multiplayer mod for the popular 2D action-adventure game Hollow Knight.
 The main purpose of this mod is to allow people to host games and let others join them in their adventures.

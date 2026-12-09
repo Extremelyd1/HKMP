@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using System.Collections.Generic;
 using Hkmp.Menu;
 using Modding.Converters;
 using Newtonsoft.Json;
@@ -51,6 +52,12 @@ internal class ModSettings {
     /// </summary>
     // ReSharper disable once AutoPropertyCanBeMadeGetOnly.Global
     public bool FullSynchronisation { get; set; }
+
+    /// <summary>
+    /// Whether a hosted server also accepts connections over Steam P2P (address "steam:&lt;SteamID64&gt;").
+    /// </summary>
+    // ReSharper disable once AutoPropertyCanBeMadeGetOnly.Global
+    public bool EnableSteamP2P { get; set; } = true;
 
     /// <summary>
     /// The last used server settings in a hosted server.

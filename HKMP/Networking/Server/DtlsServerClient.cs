@@ -1,4 +1,4 @@
-using System.Net;
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System.Threading;
 using Org.BouncyCastle.Tls;
 
@@ -13,13 +13,17 @@ internal class DtlsServerClient {
     /// </summary>
     public DtlsTransport DtlsTransport { get; init; }
     /// <summary>
-    /// The server datagram transport. 
+    /// The server datagram transport.
     /// </summary>
     public ServerDatagramTransport DatagramTransport { get; init; }
     /// <summary>
-    /// The IP endpoint of the client.
+    /// The identifier of the client (IP end-point or Steam ID).
     /// </summary>
-    public IPEndPoint EndPoint { get; init; }
+    public PeerId Peer { get; init; }
+    /// <summary>
+    /// The channel (UDP or Steam) the client is connected over.
+    /// </summary>
+    public IServerChannel Channel { get; init; }
 
     /// <summary>
     /// The cancellation token source for the "receive loop".
