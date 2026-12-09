@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -88,6 +89,45 @@ internal class EntityManager {
         FindGameObject.Find -= OnFindGameObject;
 
         ClearEntities();
+    }
+
+    /// <summary>
+    /// Whether the given game object is the host object of a registered entity whose AI runs on this client,
+    /// i.e. we are the scene host.
+    /// </summary>
+    public bool IsLocallySimulatedEntity(UnityEngine.GameObject gameObject) {
+        if (!IsSceneHostDetermined || !IsSceneHost || gameObject == null) {
+            return false;
+        }
+
+        foreach (var entity in _entities.Values) {
+            if (entity.Object.Host == gameObject) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Try to get the type of the registered entity that the given game object (or one of its parents) is the host
+    /// or client object of.
+    /// </summary>
+    public bool TryGetEntityType(UnityEngine.GameObject gameObject, out EntityType type) {
+        for (var transform = gameObject != null ? gameObject.transform : null;
+             transform != null;
+             transform = transform.parent) {
+            var go = transform.gameObject;
+            foreach (var entity in _entities.Values) {
+                if (entity.Object.Host == go || entity.Object.Client == go) {
+                    type = entity.Type;
+                    return true;
+                }
+            }
+        }
+
+        type = default;
+        return false;
     }
 
     /// <summary>

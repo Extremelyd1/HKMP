@@ -1,20 +1,48 @@
-using System.Net.Sockets;
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
+using System.Threading;
 
 namespace Hkmp.Networking.Client;
 
 /// <summary>
-/// Class that implements the DatagramTransport interface from DTLS. This class simply sends and receives data using
-/// a UDP socket directly.
+/// Base class for client-side implementations of the DTLS DatagramTransport interface. Subclasses provide the raw
+/// network (UDP socket or Steam P2P); received raw data is fed into the blocking collection by the DTLS client's
+/// receive loop and read from there by DTLS.
 /// </summary>
-internal class ClientDatagramTransport : UdpDatagramTransport {
+internal abstract class ClientDatagramTransport : UdpDatagramTransport {
     /// <summary>
-    /// The socket with which to send and over which to receive data.
+    /// Returned by <see cref="ReceiveFromNetwork"/> when the transport is closed.
     /// </summary>
-    private readonly Socket _socket;
-    
-    public ClientDatagramTransport(Socket socket) {
-        _socket = socket;
-    }
+    public const int TransportClosed = -1;
+
+    /// <summary>
+    /// Human-readable description of the remote end for logging.
+    /// </summary>
+    public abstract string Description { get; }
+
+    /// <summary>
+    /// The maximum time the DTLS handshake may take over this transport, in milliseconds.
+    /// </summary>
+    public virtual int HandshakeTimeoutMillis => DtlsClient.DtlsHandshakeTimeoutMillis;
+
+    /// <summary>
+    /// Open the underlying network resources, before the DTLS handshake.
+    /// </summary>
+    /// <exception cref="System.Net.Sockets.SocketException">Thrown when the socket fails to connect.</exception>
+    /// <exception cref="System.IO.IOException">Thrown when the transport cannot be opened.</exception>
+    public abstract void Open();
+
+    /// <summary>
+    /// Receive a single raw datagram from the network. May block for a short time.
+    /// </summary>
+    /// <param name="buffer">The buffer to store the datagram in.</param>
+    /// <param name="cancellationToken">Token to cancel the wait.</param>
+    /// <returns>The number of bytes received, 0 if nothing was received, or <see cref="TransportClosed"/>.</returns>
+    public abstract int ReceiveFromNetwork(byte[] buffer, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Release the underlying network resources.
+    /// </summary>
+    public abstract void Shutdown();
 
     /// <inheritdoc />
     public override int GetReceiveLimit() {
@@ -24,11 +52,5 @@ internal class ClientDatagramTransport : UdpDatagramTransport {
     /// <inheritdoc />
     public override int GetSendLimit() {
         return DtlsClient.MaxPacketSize;
-    }
-
-    /// <inheritdoc />
-    /// The implementation simply sends the data in the buffer over the network using the socket.
-    public override void Send(byte[] buf, int off, int len) {
-        _socket.Send(buf, off, len, SocketFlags.None);
     }
 }

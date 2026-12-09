@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -179,22 +180,22 @@ internal class ModMenu {
             RegularGridLayout.CreateVerticalLayout(150f),
             c => {
                 c.AddMenuButton("Client Settings", new MenuButtonConfig {
-                    Label = "Client Settings",
+                    Label = MenuLocalization.T("Client Settings"),
                     SubmitAction = _ => UIManager.instance.UIGoToDynamicMenu(_clientSettingsMenu),
                     Proceed = true,
                     CancelAction = _ => UIManager.instance.UIGoToDynamicMenu(modListMenu),
                     Description = new DescriptionInfo {
-                        Text = "Menu for changing the settings of the client"
+                        Text = MenuLocalization.T("Menu for changing the settings of the client")
                     }
                 });
 
                 c.AddMenuButton("Server Settings", new MenuButtonConfig {
-                    Label = "Server Settings",
+                    Label = MenuLocalization.T("Server Settings"),
                     SubmitAction = _ => UIManager.instance.UIGoToDynamicMenu(_serverSettingsMenu),
                     Proceed = true,
                     CancelAction = _ => UIManager.instance.UIGoToDynamicMenu(modListMenu),
                     Description = new DescriptionInfo {
-                        Text = "Menu for changing the settings of the server for authorized players"
+                        Text = MenuLocalization.T("Menu for changing the settings of the server for authorized players")
                     }
                 });
             }
@@ -213,7 +214,7 @@ internal class ModMenu {
     /// </summary>
     /// <returns>A <see cref="MenuScreen"/> for the client settings menu.</returns>
     private MenuScreen CreateClientSettingsMenu() {
-        var builder = MenuUtils.CreateMenuBuilderWithBackButton("HKMP Client Settings", _hkmpMenu, out _);
+        var builder = MenuUtils.CreateMenuBuilderWithBackButton(MenuLocalization.T("HKMP Client Settings"), _hkmpMenu, out _);
 
         builder.AddContent(
             RegularGridLayout.CreateVerticalLayout(150f),
@@ -222,7 +223,7 @@ internal class ModMenu {
                     "TeamOption",
                     new HorizontalOptionConfig {
                         Options = Enum.GetNames(typeof(Team)),
-                        Label = "Team",
+                        Label = MenuLocalization.T("Team"),
                         ApplySetting = (_, _) => { },
                         RefreshSetting = (s, _) => s.optionList.SetOptionTo((int) _clientManager.Team),
                         CancelAction = _ => UIManager.instance.UIGoToDynamicMenu(_hkmpMenu),
@@ -243,7 +244,7 @@ internal class ModMenu {
                     "SkinOption",
                     new HorizontalOptionConfig {
                         Options = skinOptions,
-                        Label = "Skin",
+                        Label = MenuLocalization.T("Skin"),
                         ApplySetting = (_, _) => { },
                         RefreshSetting = (s, _) => s.optionList.SetOptionTo(0),
                         CancelAction = _ => UIManager.instance.UIGoToDynamicMenu(_hkmpMenu),
@@ -258,16 +259,16 @@ internal class ModMenu {
                 MenuUtils.AddModMenuContent(
                     [
                         new IMenuMod.MenuEntry {
-                            Name = "Full Synchronisation",
-                            Description = "Synchronise enemies, bosses, world changes, and saves in multiplayer games",
-                            Values = ["Off", "On"],
+                            Name = MenuLocalization.T("Full Synchronisation"),
+                            Description = MenuLocalization.T("Synchronise enemies, bosses, world changes, and saves in multiplayer games"),
+                            Values = [MenuLocalization.T("Off"), MenuLocalization.T("On")],
                             Saver = index => _modSettings.FullSynchronisation = index == 1,
                             Loader = () => _modSettings.FullSynchronisation ? 1 : 0
                         },
                         new IMenuMod.MenuEntry {
-                            Name = "Ping Display",
-                            Description = "HUD element that shows the player's ping in multiplayer games",
-                            Values = ["Off", "On"],
+                            Name = MenuLocalization.T("Ping Display"),
+                            Description = MenuLocalization.T("HUD element that shows the player's ping in multiplayer games"),
+                            Values = [MenuLocalization.T("Off"), MenuLocalization.T("On")],
                             Saver = index => _modSettings.DisplayPing = index == 1,
                             Loader = () => _modSettings.DisplayPing ? 1 : 0
                         }
@@ -280,7 +281,7 @@ internal class ModMenu {
                     "OpenChatKeybind",
                     _modSettings.Keybinds.OpenChat,
                     new KeybindConfig {
-                        Label = "Key to open the chat",
+                        Label = MenuLocalization.T("Key to open the chat"),
                         CancelAction = _ => UIManager.instance.UIGoToDynamicMenu(_hkmpMenu)
                     }
                 );
@@ -306,7 +307,7 @@ internal class ModMenu {
         var serverSettingsProps = typeof(ServerSettings).GetProperties();
 
         var builder = MenuUtils.CreateMenuBuilderWithBackButton(
-            "HKMP Server Settings", 
+            MenuLocalization.T("HKMP Server Settings"), 
             _hkmpMenu, 
             out var serverSettingsBackButton
         );
@@ -343,7 +344,7 @@ internal class ModMenu {
                         Action<ServerSettings, MenuOptionHorizontal> serverSettingsChangedAction;
 
                         if (type == typeof(bool)) {
-                            options = ["Off", "On"];
+                            options = [MenuLocalization.T("Off"), MenuLocalization.T("On")];
 
                             saver = i => {
                                 ReflectionHelper.SetProperty(_localServerSettings, name, i == 1);
@@ -388,6 +389,31 @@ internal class ModMenu {
                                     ReflectionHelper.SetProperty(_localServerSettings, name, newValue);
                                 }
                             };
+                        } else if (type == typeof(byte) && name.EndsWith("Strength")) {
+                            // Percentage settings, 0% through 200% in steps of 10%
+                            options = new string[21];
+                            for (var i = 0; i <= 20; i++) {
+                                options[i] = $"{i * 10}%";
+                            }
+
+                            saver = i => {
+                                ReflectionHelper.SetProperty(_localServerSettings, name, (byte) (i * 10));
+                                HandleUpdateServerSettings();
+                            };
+                            loader = () => System.Math.Min(
+                                20,
+                                (ReflectionHelper.GetProperty<ServerSettings, byte>(_localServerSettings, name) + 5) / 10
+                            );
+
+                            serverSettingsChangedAction = (newSettings, horizontalOptionToChange) => {
+                                var oldValue = ReflectionHelper.GetProperty<ServerSettings, byte>(_localServerSettings, name);
+                                var newValue = ReflectionHelper.GetProperty<ServerSettings, byte>(newSettings, name);
+
+                                if (oldValue != newValue) {
+                                    horizontalOptionToChange.SetOptionTo(System.Math.Min(20, (newValue + 5) / 10));
+                                    ReflectionHelper.SetProperty(_localServerSettings, name, newValue);
+                                }
+                            };
                         } else {
                             throw new InvalidOperationException(
                                 $"Could not make menu entry for unknown field type: {type}, for field: {name}");
@@ -398,10 +424,10 @@ internal class ModMenu {
                         DescriptionInfo? descriptionInfo = null;
                         var menuSettingAttr = propInfo.GetCustomAttribute<ModMenuSettingAttribute>();
                         if (menuSettingAttr != null) {
-                            label = menuSettingAttr.Name;
+                            label = MenuLocalization.T(menuSettingAttr.Name);
                             if (menuSettingAttr.Description != null) {
                                 descriptionInfo = new DescriptionInfo {
-                                    Text = menuSettingAttr.Description
+                                    Text = MenuLocalization.T(menuSettingAttr.Description)
                                 };
                             }
                         }
@@ -506,13 +532,13 @@ internal class ModMenu {
                 }
             };
 
-            description = "Select one of several teams";
+            description = MenuLocalization.T("Select one of several teams");
         } else {
             applySetting = (m, _) => {
                 m.optionList.SetOptionTo(0);
             };
 
-            description = "Team selection is currently disabled";
+            description = MenuLocalization.T("Team selection is currently disabled");
         }
         
         _teamHorizontalOption.menuSetting.customApplySetting = applySetting;
@@ -539,13 +565,13 @@ internal class ModMenu {
                 }
             };
 
-            description = "Select a skin";
+            description = MenuLocalization.T("Select a skin");
         } else {
             applySetting = (m, _) => {
                 m.optionList.SetOptionTo(0);
             };
 
-            description = "Skin selection is currently disabled";
+            description = MenuLocalization.T("Skin selection is currently disabled");
         }
         
         _skinHorizontalOption.menuSetting.customApplySetting = applySetting;

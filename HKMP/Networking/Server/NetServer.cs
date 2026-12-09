@@ -1,8 +1,8 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Net;
 using System.Threading;
 using Hkmp.Api.Server;
 using Hkmp.Api.Server.Networking;
@@ -11,6 +11,7 @@ using Hkmp.Networking.Packet;
 using Hkmp.Networking.Packet.Connection;
 using Hkmp.Networking.Packet.Data;
 using Hkmp.Networking.Packet.Update;
+using Hkmp.Networking.Steam;
 
 namespace Hkmp.Networking.Server;
 
@@ -34,9 +35,9 @@ internal class NetServer : INetServer {
     private readonly DtlsServer _dtlsServer;
 
     /// <summary>
-    /// Dictionary mapping IP end-points to net server clients.
+    /// Dictionary mapping peer IDs (IP end-points or Steam IDs) to net server clients.
     /// </summary>
-    private readonly ConcurrentDictionary<IPEndPoint, NetServerClient> _clientsByEndPoint;
+    private readonly ConcurrentDictionary<PeerId, NetServerClient> _clientsByPeer;
 
     /// <summary>
     /// Dictionary mapping client IDs to net server clients.
@@ -44,11 +45,12 @@ internal class NetServer : INetServer {
     private readonly ConcurrentDictionary<ushort, NetServerClient> _clientsById;
 
     /// <summary>
-    /// Dictionary for the IP addresses of clients that have their connection throttled mapped to a stopwatch
+    /// Dictionary for the addresses of clients that have their connection throttled mapped to a stopwatch
     /// that keeps track of their last connection attempt. The client may use different local ports to establish
-    /// connection so we only register the address and not the port as with established clients.
+    /// connection so we only register the address (see <see cref="PeerId.Address"/>) and not the port as with
+    /// established clients.
     /// </summary>
-    private readonly ConcurrentDictionary<IPAddress, Stopwatch> _throttledClients;
+    private readonly ConcurrentDictionary<string, Stopwatch> _throttledClients;
 
     /// <summary>
     /// Concurrent queue that contains received data from a client ready for processing.
@@ -88,14 +90,26 @@ internal class NetServer : INetServer {
     /// <inheritdoc />
     public bool IsStarted { get; private set; }
 
+    /// <summary>
+    /// Whether the server should also accept connections over Steam P2P (in addition to UDP) when Steam is
+    /// available. Must be set before <see cref="Start"/>.
+    /// </summary>
+    public bool EnableSteamP2P { get; set; }
+
+    /// <summary>
+    /// The address clients can use to connect over Steam P2P ("steam:&lt;SteamID64&gt;"), or null if the server
+    /// is not listening on Steam.
+    /// </summary>
+    public string SteamAddress { get; private set; }
+
     public NetServer(PacketManager packetManager) {
         _packetManager = packetManager;
 
         _dtlsServer = new DtlsServer();
 
-        _clientsByEndPoint = new ConcurrentDictionary<IPEndPoint, NetServerClient>();
+        _clientsByPeer = new ConcurrentDictionary<PeerId, NetServerClient>();
         _clientsById = new ConcurrentDictionary<ushort, NetServerClient>();
-        _throttledClients = new ConcurrentDictionary<IPAddress, Stopwatch>();
+        _throttledClients = new ConcurrentDictionary<string, Stopwatch>();
 
         _receivedQueue = new ConcurrentQueue<ReceivedData>();
         
@@ -119,7 +133,20 @@ internal class NetServer : INetServer {
         Logger.Info($"Starting NetServer on port {port}");
         IsStarted = true;
         
-        _dtlsServer.Start(port);
+        var channels = new List<IServerChannel> { new UdpServerChannel(port) };
+
+        SteamAddress = null;
+        if (EnableSteamP2P) {
+            if (SteamP2P.TryCreateServerChannel(out var steamChannel, out var steamError)) {
+                channels.Add(steamChannel);
+                SteamAddress = SteamP2P.LocalSteamAddress;
+                Logger.Info($"Steam P2P enabled, clients can connect using address: {SteamAddress}");
+            } else {
+                Logger.Warn($"Steam P2P is not available, only accepting UDP connections: {steamError}");
+            }
+        }
+
+        _dtlsServer.Start(channels);
 
         // Create a cancellation token source for the tasks that we are creating
         _taskTokenSource = new CancellationTokenSource();
@@ -163,11 +190,11 @@ internal class NetServer : INetServer {
                 );
 
                 var dtlsServerClient = receivedData.DtlsServerClient;
-                var endPoint = dtlsServerClient.EndPoint;
+                var peer = dtlsServerClient.Peer;
 
-                if (!_clientsByEndPoint.TryGetValue(endPoint, out var client)) {
+                if (!_clientsByPeer.TryGetValue(peer, out var client)) {
                     // If the client is throttled, check their stopwatch for how long still
-                    if (_throttledClients.TryGetValue(endPoint.Address, out var clientStopwatch)) {
+                    if (_throttledClients.TryGetValue(peer.Address, out var clientStopwatch)) {
                         if (clientStopwatch.ElapsedMilliseconds < ThrottleTime) {
                             // Reset stopwatch and ignore packets so the client times out
                             clientStopwatch.Restart();
@@ -175,11 +202,11 @@ internal class NetServer : INetServer {
                         }
 
                         // Stopwatch exceeds max throttle time so we remove the client from the dict
-                        _throttledClients.TryRemove(endPoint.Address, out _);
+                        _throttledClients.TryRemove(peer.Address, out _);
                     }
 
                     Logger.Info(
-                        $"Received packet from unknown client with address: {endPoint.Address}:{endPoint.Port}, creating new client");
+                        $"Received packet from unknown client with address: {peer}, creating new client");
 
                     // We didn't find a client with the given address, so we assume it is a new client
                     // that wants to connect
@@ -197,7 +224,7 @@ internal class NetServer : INetServer {
     /// <param name="dtlsServerClient">The DTLS server client to create the client from.</param>
     /// <returns>A new net server client instance.</returns>
     private NetServerClient CreateNewClient(DtlsServerClient dtlsServerClient) {
-        var netServerClient = new NetServerClient(dtlsServerClient.DtlsTransport, _packetManager, dtlsServerClient.EndPoint);
+        var netServerClient = new NetServerClient(dtlsServerClient.DtlsTransport, _packetManager, dtlsServerClient.Peer);
         
         netServerClient.ChunkSender.Start();
 
@@ -208,7 +235,7 @@ internal class NetServer : INetServer {
         netServerClient.UpdateManager.TimeoutEvent += () => HandleClientTimeout(netServerClient);
         netServerClient.UpdateManager.StartUpdates();
 
-        _clientsByEndPoint.TryAdd(dtlsServerClient.EndPoint, netServerClient);
+        _clientsByPeer.TryAdd(dtlsServerClient.Peer, netServerClient);
         _clientsById.TryAdd(netServerClient.Id, netServerClient);
 
         return netServerClient;
@@ -228,8 +255,8 @@ internal class NetServer : INetServer {
         }
 
         client.Disconnect();
-        _dtlsServer.DisconnectClient(client.EndPoint);
-        _clientsByEndPoint.TryRemove(client.EndPoint, out _);
+        _dtlsServer.DisconnectClient(client.Peer);
+        _clientsByPeer.TryRemove(client.Peer, out _);
         _clientsById.TryRemove(id, out _);
 
         Logger.Info($"Client {id} timed out");
@@ -254,11 +281,11 @@ internal class NetServer : INetServer {
                 }
 
                 // If the client is not yet registered, we log the malformed packet, and throttle the client
-                Logger.Debug($"Received malformed packet from client with IP: {client.EndPoint}");
+                Logger.Debug($"Received malformed packet from client: {client.Peer}");
 
                 // We throttle the client, because chances are that they are using an outdated version of the
                 // networking protocol, and keeping connection will potentially never time them out
-                _throttledClients[client.EndPoint.Address] = Stopwatch.StartNew();
+                _throttledClients[client.Peer.Address] = Stopwatch.StartNew();
 
                 continue;
             }
@@ -321,7 +348,7 @@ internal class NetServer : INetServer {
 
                 OnClientDisconnect(clientId);
 
-                _throttledClients[client.EndPoint.Address] = Stopwatch.StartNew();
+                _throttledClients[client.Peer.Address] = Stopwatch.StartNew();
             });
         }
     }
@@ -347,15 +374,16 @@ internal class NetServer : INetServer {
         Logger.Info("Stopping NetServer");
         
         // Clean up existing clients
-        foreach (var client in _clientsByEndPoint.Values) {
+        foreach (var client in _clientsByPeer.Values) {
             client.Disconnect();
         }
 
-        _clientsByEndPoint.Clear();
+        _clientsByPeer.Clear();
         _clientsById.Clear();
         _throttledClients.Clear();
         
         _dtlsServer.Stop();
+        SteamAddress = null;
         _dtlsServer.DataReceivedEvent -= OnDataReceived;
 
         _leftoverData = null;
@@ -381,8 +409,8 @@ internal class NetServer : INetServer {
         }
 
         client.Disconnect();
-        _dtlsServer.DisconnectClient(client.EndPoint);
-        _clientsByEndPoint.TryRemove(client.EndPoint, out _);
+        _dtlsServer.DisconnectClient(client.Peer);
+        _clientsByPeer.TryRemove(client.Peer, out _);
         _clientsById.TryRemove(id, out _);
 
         Logger.Info($"Client {id} disconnected");

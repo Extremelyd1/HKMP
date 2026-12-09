@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using Hkmp.Game.Client.Save;
 using Hkmp.Game.Command.Server;
 using Hkmp.Game.Server.Save;
@@ -5,6 +6,7 @@ using Hkmp.Game.Settings;
 using Hkmp.Networking.Packet;
 using Hkmp.Networking.Server;
 using Hkmp.Ui;
+
 using Modding;
 
 namespace Hkmp.Game.Server;
@@ -23,6 +25,11 @@ internal class ModServerManager : ServerManager {
     /// hosting a server.
     /// </summary>
     private readonly ModSettings _modSettings;
+
+    /// <summary>
+    /// The net server instance, for enabling Steam P2P and retrieving the Steam address when hosting.
+    /// </summary>
+    private readonly NetServer _netServer;
     
     /// <summary>
     /// The settings command.
@@ -44,6 +51,7 @@ internal class ModServerManager : ServerManager {
     ) : base(netServer, packetManager, serverSettings) {
         _uiManager = uiManager;
         _modSettings = modSettings;
+        _netServer = netServer;
         _settingsCommand = new SettingsCommand(this, InternalServerSettings);
     }
 
@@ -84,7 +92,16 @@ internal class ModServerManager : ServerManager {
             ServerSaveData.PlayerSaveData[_modSettings.AuthKey] = SaveManager.GetCurrentSaveData(false);
         }
 
+        _netServer.EnableSteamP2P = _modSettings.EnableSteamP2P;
+
         Start(port, fullSynchronisation);
+
+        var steamAddress = _netServer.SteamAddress;
+        if (steamAddress != null) {
+            // Copy the Steam address to the clipboard, so the host can paste it to their friends
+            UnityEngine.GUIUtility.systemCopyBuffer = steamAddress;
+            Hkmp.Logging.Logger.Info($"Hosting over Steam P2P, address copied to clipboard: {steamAddress}");
+        }
     }
 
     /// <inheritdoc />

@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using Hkmp.Api.Server;
 using Hkmp.Menu;
@@ -10,6 +11,35 @@ namespace Hkmp.Game.Settings;
 
 /// <inheritdoc cref="IServerSettings" />
 public class ServerSettings : IServerSettings, IEquatable<ServerSettings> {
+    /// <summary>
+    /// Whether enemies scale with the number of players in the scene (enemy HP ×N^1.5, damage to players ×N^0.5).
+    /// </summary>
+    [SettingAlias("enemyscaling", "scaling")]
+    [ModMenuSetting("Enemy Scaling", "Enemies get tougher with more players in the scene")]
+    public bool EnemyScaling { get; set; } = true;
+
+    /// <summary>
+    /// Strength of the enemy scaling in percent. 100 = equal odds (Lanchester square law), 0 = no scaling.
+    /// </summary>
+    [SettingAlias("scalingstrength", "scalingpct")]
+    [ModMenuSetting("Enemy Scaling Strength", "Percentage of the scaling, 100 = equal odds with solo play")]
+    public byte EnemyScalingStrength { get; set; } = 100;
+
+    /// <summary>
+    /// Whether enemies controlled by the scene host target the player that hit them last.
+    /// </summary>
+    [SettingAlias("aggro", "bossaggro")]
+    [ModMenuSetting("Last Hitter Aggro", "Enemies target the player that hit them last")]
+    public bool LastHitterAggro { get; set; } = true;
+
+    /// <summary>
+    /// Whether a player that dies during a boss fight spectates the remaining players instead of respawning, and is
+    /// revived when the boss is defeated.
+    /// </summary>
+    [SettingAlias("spectate", "spectator")]
+    [ModMenuSetting("Spectate On Boss Death", "Dead players watch the others until the boss or everyone dies")]
+    public bool SpectateOnBossDeath { get; set; } = true;
+
     /// <inheritdoc />
     [SettingAlias("pvp")]
     [ModMenuSetting("PvP", "Player versus Player damage")]

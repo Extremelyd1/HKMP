@@ -1,3 +1,4 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System;
 using System.Collections.Generic;
 using GlobalEnums;
@@ -90,6 +91,16 @@ internal class ClientManager : IClientManager {
     /// The game patcher instance.
     /// </summary>
     private readonly GamePatcher _gamePatcher;
+
+    /// <summary>
+    /// The co-op balance manager that scales enemies and handles last hitter aggro.
+    /// </summary>
+    private readonly CoopBalanceManager _coopBalanceManager;
+
+    /// <summary>
+    /// The spectator manager for players that go down in boss fights.
+    /// </summary>
+    private readonly CoopSpectatorManager _coopSpectatorManager;
 
     /// <summary>
     /// The FSM patcher instance.
@@ -235,6 +246,10 @@ internal class ClientManager : IClientManager {
 
         _pauseManager = new PauseManager(netClient);
         _gamePatcher = new GamePatcher(netClient);
+        _coopSpectatorManager = new CoopSpectatorManager(netClient, serverSettings, _playerManager, _entityManager);
+        _coopBalanceManager = new CoopBalanceManager(
+            netClient, serverSettings, _playerManager, _entityManager, _coopSpectatorManager
+        );
         _fsmPatcher = new FsmPatcher();
 
         _commandManager = new ClientCommandManager();
@@ -306,6 +321,8 @@ internal class ClientManager : IClientManager {
         _mapManager.RegisterHooks();
         _pauseManager.RegisterHooks();
         _gamePatcher.RegisterHooks();
+        _coopBalanceManager.RegisterHooks();
+        _coopSpectatorManager.RegisterHooks();
         _fsmPatcher.RegisterHooks();
 
         if (_fullSynchronisation) {
@@ -334,6 +351,8 @@ internal class ClientManager : IClientManager {
         _mapManager.DeregisterHooks();
         _pauseManager.DeregisterHooks();
         _gamePatcher.DeregisterHooks();
+        _coopBalanceManager.DeregisterHooks();
+        _coopSpectatorManager.DeregisterHooks();
         _fsmPatcher.DeregisterHooks();
 
         if (_fullSynchronisation) {
@@ -847,6 +866,8 @@ internal class ClientManager : IClientManager {
     private void OnPlayerLeaveScene(ClientPlayerLeaveScene data) {
         var id = data.Id;
 
+        _coopSpectatorManager.OnRemotePlayerLeftScene(id);
+
         Logger.Info($"Player {id} left scene");
 
         if (!_playerData.TryGetValue(id, out var playerData)) {
@@ -1255,6 +1276,7 @@ internal class ClientManager : IClientManager {
     /// </summary>
     /// <param name="deathData">The GenericClientData packet data.</param>
     private void OnPlayerDeath(GenericClientData deathData) {
+        _coopSpectatorManager.OnRemotePlayerDeath(deathData.Id);
         _animationManager.OnPlayerDeath(deathData);
     }
 

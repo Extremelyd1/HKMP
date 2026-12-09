@@ -1,4 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Modified 2026-12 in the HKMP Steam P2P fork: references for Steamworks.NET (Assembly-CSharp-firstpass) and IMGUI. -->
     <Import Project="LocalBuildProperties_example.props" Condition="!Exists('LocalBuildProperties.props')" />
     <Import Project="LocalBuildProperties.props" Condition="Exists('LocalBuildProperties.props')" />
 
@@ -76,6 +77,15 @@
         </Reference>
         <Reference Include="UnityEngine.ImageConversionModule, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null">
             <HintPath>$(References)\UnityEngine.ImageConversionModule.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="UnityEngine.IMGUIModule">
+            <HintPath>$(References)\UnityEngine.IMGUIModule.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <!-- Steamworks.NET is compiled into Assembly-CSharp-firstpass in Hollow Knight 1.5.78 -->
+        <Reference Include="Assembly-CSharp-firstpass">
+            <HintPath>$(References)\Assembly-CSharp-firstpass.dll</HintPath>
             <Private>False</Private>
         </Reference>
         <Reference Include="UnityEngine.InputLegacyModule, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null">

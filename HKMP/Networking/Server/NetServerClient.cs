@@ -1,5 +1,5 @@
+// Modified 2026-12 in the HKMP Steam P2P fork (Steam P2P transport and co-op features). See FORK_CHANGES.md.
 using System.Collections.Concurrent;
-using System.Net;
 using Hkmp.Networking.Chunk;
 using Hkmp.Networking.Packet;
 using Org.BouncyCastle.Tls;
@@ -51,18 +51,18 @@ internal class NetServerClient {
     public ServerConnectionManager ConnectionManager { get; }
 
     /// <summary>
-    /// The endpoint of the client.
+    /// The identifier of the client (IP end-point or Steam ID).
     /// </summary>
-    public readonly IPEndPoint EndPoint;
+    public readonly PeerId Peer;
 
     /// <summary>
-    /// Construct the client with the given DTLS transport and endpoint.
+    /// Construct the client with the given DTLS transport and peer ID.
     /// </summary>
     /// <param name="dtlsTransport">The underlying DTLS transport.</param>
     /// <param name="packetManager">The packet manager used on the server.</param>
-    /// <param name="endPoint">The endpoint.</param>
-    public NetServerClient(DtlsTransport dtlsTransport, PacketManager packetManager, IPEndPoint endPoint) {
-        EndPoint = endPoint;
+    /// <param name="peer">The peer ID of the client.</param>
+    public NetServerClient(DtlsTransport dtlsTransport, PacketManager packetManager, PeerId peer) {
+        Peer = peer;
 
         Id = GetId();
         UpdateManager = new ServerUpdateManager {
